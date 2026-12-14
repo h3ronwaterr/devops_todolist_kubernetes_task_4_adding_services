@@ -1,8 +1,8 @@
-# Проверка Kubernetes Services
+# Deploy and test the ToDo application on Kubernetes
 
-Команды выполняются в PowerShell из корня репозитория. Используется Kubernetes в Docker Desktop и контекст `docker-desktop`.
+Run these commands in PowerShell from the repository root. Enable Kubernetes in Docker Desktop and use the `docker-desktop` context.
 
-## Развёртывание
+## Deploy the manifests
 
 ```powershell
 kubectl config current-context
@@ -10,23 +10,23 @@ kubectl --context docker-desktop get namespace todoapp
 kubectl --context docker-desktop get services -A -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,NODEPORT:.spec.ports[*].nodePort'
 ```
 
-Проверьте, что контекст — `docker-desktop`, а порт `30080` свободен или уже выделен Service `todoapp/todoapp-nodeport`.
+Confirm that the current context is `docker-desktop` and that NodePort `30080` is available or already assigned to `todoapp/todoapp-nodeport`.
 
-Если namespace `todoapp` или Pod `busybox` отсутствует, примените соответствующий манифест. При проверке задания оба ресурса уже существовали. Манифесты для их создания проверены в режиме `--dry-run=client`.
+If the `todoapp` namespace is missing, apply its manifest first. Then apply the BusyBox manifest if the `busybox` Pod is missing. Both resources already existed in the validation cluster, so the two manifests were checked with `--dry-run=client`.
 
 ```powershell
 kubectl --context docker-desktop apply -f .infrastructure/namespace.yml
 kubectl --context docker-desktop apply -f .infrastructure/busybox.yml
 ```
 
-Проверьте готовность BusyBox и выполните серверную валидацию новых ресурсов.
+Wait for BusyBox to become ready, then validate the application and Service manifests against the Kubernetes API.
 
 ```powershell
 kubectl --context docker-desktop -n todoapp wait --for=condition=Ready pod/busybox --timeout=60s
 kubectl --context docker-desktop apply --dry-run=server -f .infrastructure/todoapp-pod.yml -f .infrastructure/todoapp-clusterip.yml -f .infrastructure/todoapp-nodeport.yml
 ```
 
-После успешной валидации примените манифесты и дождитесь готовности обоих Pod.
+After validation succeeds, apply the application Pod manifest, then the two Service manifests. Wait for both application Pods to become ready.
 
 ```powershell
 kubectl --context docker-desktop apply -f .infrastructure/todoapp-pod.yml
@@ -37,7 +37,9 @@ kubectl --context docker-desktop -n todoapp get pods -l app=todolist -o wide
 kubectl --context docker-desktop -n todoapp get svc todoapp-clusterip todoapp-nodeport -o wide
 ```
 
-Ожидаются два Pod со статусом `Running` и готовностью `1/1`. У обоих Service селектор `app=todolist`, входной порт `80` и целевой порт `8000`. Проверьте, что в EndpointSlice каждого Service указаны `todoapp-1` и `todoapp-2` с `conditions.ready: true` и портом `8000`.
+Expect two `Running` Pods with `READY` showing `1/1`. Both run `dmytrotverdun/todoapp:3.0.0` and set `DJANGO_SETTINGS_MODULE=todolist.settings`, `PYTHONUNBUFFERED=1`, and `PYTHONDONTWRITEBYTECODE=1` in the Pod manifest.
+
+Both Services select `app=todolist` and route port `80` to target port `8000`. Check that each Service's EndpointSlices list exactly `todoapp-1` and `todoapp-2`, with `conditions.ready: true` for both and endpoint port `8000`.
 
 ```powershell
 foreach ($service in 'todoapp-clusterip', 'todoapp-nodeport') {
@@ -45,9 +47,9 @@ foreach ($service in 'todoapp-clusterip', 'todoapp-nodeport') {
 }
 ```
 
-## ClusterIP из BusyBox
+## Test ClusterIP from BusyBox
 
-Выполните HTTP-запросы по DNS-имени Service. Все три запроса должны вернуть `200`.
+From BusyBox, send HTTP requests to the Service's Kubernetes DNS name. The home page, liveness endpoint, and readiness endpoint should each return HTTP `200`.
 
 ```powershell
 $clusterUrl = 'http://todoapp-clusterip.todoapp.svc.cluster.local'
@@ -56,7 +58,7 @@ foreach ($path in '/', '/api/liveness/', '/api/readiness/') {
 }
 ```
 
-Чтобы увидеть, какие Pod обработали запросы, пометьте их уникальным параметром и найдите эту метку в логах обоих Pod.
+To see which Pods handled the requests, add a unique query parameter and look for it in both Pod logs. Run this in the same PowerShell session so that `$clusterUrl` is available.
 
 ```powershell
 $run = 'svc-check-' + [guid]::NewGuid().ToString('N')
@@ -69,17 +71,17 @@ foreach ($pod in 'todoapp-1', 'todoapp-2') {
 }
 ```
 
-Записи в обоих логах подтверждают, что Service направляет запросы к обоим Pod. Доля запросов к каждому Pod может различаться. У каждого Pod своя SQLite, поэтому для этой проверки используйте главную страницу и пробы.
+Matching entries in both logs confirm that requests reached both Pods. The number of requests each Pod receives can vary. Each Pod has its own SQLite database, so use the home page and probe URLs for these checks.
 
-## Port-forward к Service
+## Test port forwarding through the Service
 
-Оставьте команду запущенной в первом окне PowerShell.
+Run this command in the first PowerShell window and leave it running.
 
 ```powershell
 kubectl --context docker-desktop -n todoapp port-forward svc/todoapp-clusterip 18080:80
 ```
 
-Во втором окне откройте приложение через локальный порт. Каждый путь должен вернуть `200`. После проверки остановите port-forward сочетанием Ctrl+C.
+In a second PowerShell window, send requests through local port `18080`. Each path should return HTTP `200`. Press Ctrl+C in the first window when you finish testing.
 
 ```powershell
 foreach ($path in '/', '/api/liveness/', '/api/readiness/') {
@@ -87,9 +89,9 @@ foreach ($path in '/', '/api/liveness/', '/api/readiness/') {
 }
 ```
 
-## NodePort из Windows
+## Access NodePort from Windows
 
-Откройте `http://127.0.0.1:30080/` в браузере или выполните команды ниже в PowerShell. Главная страница и обе пробы должны вернуть `200`.
+Open `http://127.0.0.1:30080/` in a browser or run the HTTP checks below in PowerShell. The home page and both probe endpoints should return HTTP `200`.
 
 ```powershell
 foreach ($path in '/', '/api/liveness/', '/api/readiness/') {
@@ -97,9 +99,9 @@ foreach ($path in '/', '/api/liveness/', '/api/readiness/') {
 }
 ```
 
-## Диагностика
+## Troubleshoot connectivity and readiness
 
-При отсутствии готовых endpoint проверьте статус обоих Pod, логи и события проб. Если ClusterIP отвечает, а NodePort недоступен из Windows, проверьте выделенный порт, готовность endpoint и подключение к локальному порту.
+If the Service has no ready endpoints, check Pod status, container logs, and probe events. If ClusterIP works and NodePort is unreachable from Windows, check the assigned NodePort, endpoint readiness, and whether Windows has a listener on the local port.
 
 ```powershell
 kubectl --context docker-desktop -n todoapp get pods -l app=todolist -o wide
@@ -109,4 +111,4 @@ kubectl --context docker-desktop -n todoapp get svc todoapp-nodeport -o wide
 Get-NetTCPConnection -LocalPort 30080 -State Listen -ErrorAction SilentlyContinue
 ```
 
-Команды для диагностики проверены на Docker Desktop. Если Pod перезапускался, `kubectl logs todoapp-1 --previous` показывает предыдущий контейнер. Этот способ диагностики проверен на старом Pod `todoapp`: его пробы запрашивали `/api/health/` и `/api/ready/` и получали `404`. У образа `dmytrotverdun/todoapp:3.0.0` рабочие пути — `/api/liveness/` и `/api/readiness/`, порт приложения — `8000`.
+These troubleshooting steps were checked on Docker Desktop. If a container has restarted, add `--previous` to the `kubectl logs` command to read the previous container's logs. On the older `todoapp` Pod, those logs showed HTTP `404` for `/api/health/` and `/api/ready/`. The deployed image serves `/api/liveness/` and `/api/readiness/` on port `8000`.
