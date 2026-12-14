@@ -51,6 +51,12 @@ foreach ($service in 'todoapp-clusterip', 'todoapp-nodeport') {
 
 ## Test ClusterIP from BusyBox
 
+The `busybox` Pod in `.infrastructure/busybox.yml` uses `ikulyk404/busyboxplus:curl`, a BusyBox variant that includes `curl`. Verify that `curl` is available in the running Pod.
+
+```powershell
+kubectl --context docker-desktop -n todoapp exec busybox -- curl --version
+```
+
 From BusyBox, send HTTP requests to the Service's Kubernetes DNS name. The home page, liveness endpoint, and readiness endpoint should each return HTTP `200`.
 
 ```powershell
