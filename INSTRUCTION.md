@@ -2,6 +2,8 @@
 
 Run these commands in PowerShell from the repository root. Enable Kubernetes in Docker Desktop and use the `docker-desktop` context.
 
+The Pod manifests use the prebuilt image `dmytrotverdun/todoapp:3.0.0` from the previous assignment. It listens on port `8000` and serves `/api/liveness/` and `/api/readiness/`. Rebuilding this repository's `src/` as-is produces an image that listens on port `8080` and serves `/api/health` and `/api/ready` (both without trailing slashes). That build is incompatible with the port and probe paths in the Task 4 manifests.
+
 ## Deploy the manifests
 
 ```powershell
